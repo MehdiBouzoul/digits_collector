@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     s3_secret_access_key: str | None = Field(default=None, alias="S3_SECRET_ACCESS_KEY")
     s3_key_prefix: str = Field(default="samples/", alias="S3_KEY_PREFIX")
 
+    # Standard AWS_* aliases (e.g. injected by Neon Object Storage / Vercel env vars)
+    aws_region: str | None = Field(default=None, alias="AWS_REGION")
+    aws_endpoint_url_s3: str | None = Field(default=None, alias="AWS_ENDPOINT_URL_S3")
+    aws_access_key_id: str | None = Field(default=None, alias="AWS_ACCESS_KEY_ID")
+    aws_secret_access_key: str | None = Field(default=None, alias="AWS_SECRET_ACCESS_KEY")
+
     @field_validator("database_url", mode="before")
     @classmethod
     def _normalize_db_url(cls, value: str) -> str:
@@ -70,6 +76,22 @@ class Settings(BaseSettings):
     @property
     def migration_database_url(self) -> str:
         return self.database_url_unpooled or self.database_url
+
+    @property
+    def effective_s3_region(self) -> str | None:
+        return self.s3_region or self.aws_region
+
+    @property
+    def effective_s3_endpoint_url(self) -> str | None:
+        return self.s3_endpoint_url or self.aws_endpoint_url_s3
+
+    @property
+    def effective_s3_access_key_id(self) -> str | None:
+        return self.s3_access_key_id or self.aws_access_key_id
+
+    @property
+    def effective_s3_secret_access_key(self) -> str | None:
+        return self.s3_secret_access_key or self.aws_secret_access_key
 
     @property
     def cors_origins(self) -> list[str]:

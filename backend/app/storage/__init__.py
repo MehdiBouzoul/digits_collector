@@ -10,10 +10,10 @@ def get_image_storage(settings: Settings) -> ImageStorage:
     if settings.storage_backend == "s3":
         return S3ImageStorage(
             bucket=settings.s3_bucket or "",
-            region=settings.s3_region,
-            endpoint_url=settings.s3_endpoint_url,
-            access_key_id=settings.s3_access_key_id,
-            secret_access_key=settings.s3_secret_access_key,
+            region=settings.effective_s3_region,
+            endpoint_url=settings.effective_s3_endpoint_url,
+            access_key_id=settings.effective_s3_access_key_id,
+            secret_access_key=settings.effective_s3_secret_access_key,
             key_prefix=settings.s3_key_prefix,
         )
     raise ValueError(f"Unsupported storage backend: {settings.storage_backend}")

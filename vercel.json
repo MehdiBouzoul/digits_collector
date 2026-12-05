@@ -3,5 +3,11 @@
   "installCommand": "npm --prefix frontend install",
   "buildCommand": "npm run build",
   "outputDirectory": "frontend/dist",
-  "framework": "vite"
+  "framework": "vite",
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    }
+  ]
 }

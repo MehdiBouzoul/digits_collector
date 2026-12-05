@@ -4,7 +4,7 @@ from app.storage.base import ImageStorage, ImageStorageError
 
 
 class S3ImageStorage(ImageStorage):
-    """S3-compatible object storage backend for raw PNG samples."""
+    """S3-compatible object storage backend for raw PNG samples (supports Neon Object Storage & AWS S3)."""
 
     def __init__(
         self,
@@ -20,11 +20,14 @@ class S3ImageStorage(ImageStorage):
 
         try:
             import boto3  # type: ignore[import-not-found]
+            from botocore.config import Config  # type: ignore[import-not-found]
+            from botocore.exceptions import ClientError  # type: ignore[import-not-found]
         except ImportError as exc:
             raise RuntimeError(
                 "boto3 is required when STORAGE_BACKEND=s3. Install boto3 to enable S3 storage."
             ) from exc
 
+        self._client_error_cls = ClientError
         self.bucket = bucket
         self.key_prefix = key_prefix.rstrip("/") + "/" if key_prefix else ""
         self.client = boto3.client(
@@ -33,6 +36,8 @@ class S3ImageStorage(ImageStorage):
             endpoint_url=endpoint_url or None,
             aws_access_key_id=access_key_id or None,
             aws_secret_access_key=secret_access_key or None,
+            # Neon Object Storage requires path-style addressing and SigV4.
+            config=Config(s3={"addressing_style": "path"}, signature_version="s3v4"),
         )
 
     def _object_key(self, sample_id: UUID) -> str:
@@ -48,6 +53,23 @@ class S3ImageStorage(ImageStorage):
                 ContentType="image/png",
                 IfNoneMatch="*",
             )
+        except self._client_error_cls as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            # Fallback if an S3-compatible provider rejects conditional IfNoneMatch headers.
+            if code in ("NotImplemented", "InvalidArgument"):
+                if self.exists(object_key):
+                    raise ImageStorageError(f"Sample already exists at {object_key}") from exc
+                try:
+                    self.client.put_object(
+                        Bucket=self.bucket,
+                        Key=object_key,
+                        Body=data,
+                        ContentType="image/png",
+                    )
+                except Exception as retry_exc:
+                    raise ImageStorageError(f"Failed to upload PNG to S3: {retry_exc}") from retry_exc
+            else:
+                raise ImageStorageError(f"Failed to upload PNG to S3: {exc}") from exc
         except Exception as exc:
             raise ImageStorageError(f"Failed to upload PNG to S3: {exc}") from exc
         return object_key
