@@ -17,3 +17,8 @@ class SampleCreatedResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     database: str
+
+
+class CommunityStatsResponse(BaseModel):
+    total_samples: int = Field(..., ge=0)
+    today_samples: int = Field(..., ge=0)

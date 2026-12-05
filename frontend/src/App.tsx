@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ActionButtons } from "./components/ActionButtons";
+import { CommunityProgress } from "./components/CommunityProgress";
 import { DigitDisplay } from "./components/DigitDisplay";
 import { DrawingCanvas } from "./components/DrawingCanvas";
 import { useDrawingCanvas } from "./hooks/useDrawingCanvas";
-import { fetchNextDigit, submitSample } from "./services/api";
+import { fetchCommunityStats, fetchNextDigit, submitSample } from "./services/api";
+import type { CommunityStatsResponse } from "./types";
 
 function randomFallbackDigit(): number {
   return Math.floor(Math.random() * 10);
@@ -12,6 +14,7 @@ function randomFallbackDigit(): number {
 
 export function App() {
   const [digit, setDigit] = useState<number | null>(null);
+  const [stats, setStats] = useState<CommunityStatsResponse | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
 
@@ -30,6 +33,14 @@ export function App() {
           return;
         }
         setDigit((current) => current ?? randomFallbackDigit());
+      });
+
+    fetchCommunityStats(controller.signal)
+      .then((data) => {
+        setStats(data);
+      })
+      .catch(() => {
+        // Keep stats hidden when the stats endpoint is unreachable.
       });
 
     return () => {
@@ -52,6 +63,18 @@ export function App() {
       // Once the sample is saved, clear the canvas immediately and display the next digit
       // returned in the same response (avoiding a second sequential network round-trip).
       clearCanvas();
+
+      setStats((prev) =>
+        prev
+          ? {
+              total_samples: prev.total_samples + 1,
+              today_samples: prev.today_samples + 1,
+            }
+          : { total_samples: 1, today_samples: 1 }
+      );
+      void fetchCommunityStats()
+        .then((latest) => setStats(latest))
+        .catch(() => {});
 
       if (
         typeof created.next_digit === "number" &&
@@ -86,6 +109,7 @@ export function App() {
         onErase={clearCanvas}
         onValidate={handleValidate}
       />
+      <CommunityProgress stats={stats} />
     </main>
   );
 }

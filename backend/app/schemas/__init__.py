@@ -1,3 +1,13 @@
-from app.schemas.digit import HealthResponse, NextDigitResponse, SampleCreatedResponse
+from app.schemas.digit import (
+    CommunityStatsResponse,
+    HealthResponse,
+    NextDigitResponse,
+    SampleCreatedResponse,
+)
 
-__all__ = ["HealthResponse", "NextDigitResponse", "SampleCreatedResponse"]
+__all__ = [
+    "CommunityStatsResponse",
+    "HealthResponse",
+    "NextDigitResponse",
+    "SampleCreatedResponse",
+]

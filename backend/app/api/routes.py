@@ -6,10 +6,16 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.database import check_database_health, get_db
-from app.schemas.digit import HealthResponse, NextDigitResponse, SampleCreatedResponse
+from app.schemas.digit import (
+    CommunityStatsResponse,
+    HealthResponse,
+    NextDigitResponse,
+    SampleCreatedResponse,
+)
 from app.services.digit_selector import DigitSelector, RandomDigitSelector
 from app.services.image_validator import ImageValidationError
 from app.services.sample_service import SamplePersistenceError, SampleService
+from app.services.stats_service import get_community_stats
 from app.storage import ImageStorage, get_image_storage
 
 router = APIRouter(prefix="/api", tags=["digits"])
@@ -51,6 +57,26 @@ def get_next_digit(
     selector: Annotated[DigitSelector, Depends(get_digit_selector)],
 ) -> NextDigitResponse:
     return NextDigitResponse(digit=selector.next_digit())
+
+
+@router.get("/stats", response_model=CommunityStatsResponse)
+def get_stats(db: Annotated[Session | None, Depends(get_db)]) -> CommunityStatsResponse:
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="DATABASE_URL is not configured",
+        )
+    try:
+        stats = get_community_stats(db)
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable",
+        ) from exc
+    return CommunityStatsResponse(
+        total_samples=stats.total_samples,
+        today_samples=stats.today_samples,
+    )
 
 
 @router.post(

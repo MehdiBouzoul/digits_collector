@@ -1,4 +1,8 @@
-import type { NextDigitResponse, SampleCreatedResponse } from "../types";
+import type {
+  CommunityStatsResponse,
+  NextDigitResponse,
+  SampleCreatedResponse,
+} from "../types";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 
@@ -42,4 +46,28 @@ export async function submitSample(label: number, imageBlob: Blob): Promise<Samp
   }
 
   return (await response.json()) as SampleCreatedResponse;
+}
+
+export async function fetchCommunityStats(signal?: AbortSignal): Promise<CommunityStatsResponse> {
+  const response = await fetch(buildUrl("/api/stats"), {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+    },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch community stats (${response.status})`);
+  }
+
+  const data = (await response.json()) as Partial<CommunityStatsResponse>;
+  if (typeof data.total_samples !== "number" || typeof data.today_samples !== "number") {
+    throw new Error("Invalid community stats payload");
+  }
+
+  return {
+    total_samples: data.total_samples,
+    today_samples: data.today_samples,
+  };
 }

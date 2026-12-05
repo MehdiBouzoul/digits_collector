@@ -24,6 +24,7 @@ frontend/node_modules/
 
 # Collected samples (keep directory structure only)
 storage/samples/*.png
+exported_dataset/
 
 # OS / Editor
 .DS_Store

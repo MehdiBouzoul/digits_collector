@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
+import { getNextMilestone } from "./components/CommunityProgress";
 
 function drawOnCanvas(canvas: HTMLElement) {
   fireEvent.pointerDown(canvas, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 40, clientY: 40 });
@@ -9,24 +10,40 @@ function drawOnCanvas(canvas: HTMLElement) {
   fireEvent.pointerUp(canvas, { pointerId: 1, pointerType: "mouse" });
 }
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 describe("Digit collection workflow", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("renders assigned digit, canvas, Erase, and Validate, and prevents empty submission", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(
-      new Response(JSON.stringify({ digit: 7 }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      })
-    );
+  it("renders assigned digit, canvas, Erase, Validate, progress ring, and impact message", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/digits/next")) {
+        return Promise.resolve(jsonResponse({ digit: 7 }));
+      }
+      if (url.endsWith("/api/stats")) {
+        return Promise.resolve(jsonResponse({ total_samples: 1250, today_samples: 250 }));
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     render(<App />);
 
     expect(await screen.findByText("7")).toBeInTheDocument();
     expect(screen.getByTestId("drawing-canvas")).toBeInTheDocument();
+    expect(await screen.findByText("1,250 / 2,000")).toBeInTheDocument();
+    expect(
+      screen.getByText("Your contributions helped us collect 250 more handwriting samples today!")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "2000");
 
     const eraseButton = screen.getByRole("button", { name: "Erase" });
     const validateButton = screen.getByRole("button", { name: "Validate" });
@@ -35,7 +52,15 @@ describe("Digit collection workflow", () => {
     expect(validateButton).toBeDisabled();
 
     fireEvent.click(validateButton);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("computes milestones across 1000, 2000, and 5000", () => {
+    expect(getNextMilestone(0)).toBe(1000);
+    expect(getNextMilestone(999)).toBe(1000);
+    expect(getNextMilestone(1000)).toBe(2000);
+    expect(getNextMilestone(2000)).toBe(5000);
+    expect(getNextMilestone(5000)).toBe(10000);
   });
 
   it("erases drawing and prevents multiple simultaneous submissions", async () => {
@@ -44,15 +69,21 @@ describe("Digit collection workflow", () => {
       resolveSubmit = resolve;
     });
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ digit: 3 }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        })
-      )
-      .mockReturnValueOnce(pendingSubmit);
+    let postCount = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/digits/next")) {
+        return Promise.resolve(jsonResponse({ digit: 3 }));
+      }
+      if (url.endsWith("/api/stats")) {
+        return Promise.resolve(jsonResponse({ total_samples: 10, today_samples: 2 }));
+      }
+      if (url.endsWith("/api/samples")) {
+        postCount += 1;
+        return pendingSubmit;
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     render(<App />);
@@ -75,37 +106,41 @@ describe("Digit collection workflow", () => {
     fireEvent.click(validateButton);
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(postCount).toBe(1);
     });
     expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
 
     resolveSubmit(
-      new Response(
-        JSON.stringify({
+      jsonResponse(
+        {
           id: "550e8400-e29b-41d4-a716-446655440000",
           label: 3,
           status: "collected",
           next_digit: 9,
-        }),
-        { status: 201, headers: { "Content-Type": "application/json" } }
+        },
+        201
       )
     );
 
     expect(await screen.findByText("9")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(postCount).toBe(1);
     expect(screen.getByRole("button", { name: "Validate" })).toBeDisabled();
   });
 
   it("preserves current drawing when submission fails", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ digit: 4 }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        })
-      )
-      .mockResolvedValueOnce(new Response("Server Error", { status: 500 }));
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/digits/next")) {
+        return Promise.resolve(jsonResponse({ digit: 4 }));
+      }
+      if (url.endsWith("/api/stats")) {
+        return Promise.resolve(jsonResponse({ total_samples: 0, today_samples: 0 }));
+      }
+      if (url.endsWith("/api/samples")) {
+        return Promise.resolve(new Response("Server Error", { status: 500 }));
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     render(<App />);
@@ -124,7 +159,7 @@ describe("Digit collection workflow", () => {
   });
 
   it("displays a fallback digit when next-digit API is unavailable", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
+    const fetchMock = vi.fn(() => Promise.resolve(new Response("Not Found", { status: 404 })));
     vi.stubGlobal("fetch", fetchMock);
 
     render(<App />);
