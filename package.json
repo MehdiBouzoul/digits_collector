@@ -2,6 +2,8 @@
   "name": "handwritten-digit-collection",
   "private": true,
   "scripts": {
+    "dev": "bash -c 'trap \"kill 0\" EXIT; npm run dev:backend & npm run dev:frontend & wait'",
+    "dev:backend": "bash -c 'cd backend && env -u PYTHONPATH .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload'",
     "dev:frontend": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
     "test:frontend": "npm --prefix frontend test"
