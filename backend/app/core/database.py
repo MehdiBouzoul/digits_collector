@@ -48,6 +48,8 @@ def get_engine() -> Engine:
     global _engine
     if _engine is None:
         settings = get_settings()
+        if not settings.database_url:
+            raise RuntimeError("DATABASE_URL is not configured")
         _engine = build_engine(settings.database_url)
     return _engine
 
@@ -65,14 +67,20 @@ def get_session_factory() -> sessionmaker[Session]:
 
 
 def get_db() -> Generator[Session, None, None]:
-    session = get_session_factory()()
+    try:
+        session = get_session_factory()()
+    except RuntimeError as exc:
+        yield None  # type: ignore[misc]
+        return
     try:
         yield session
     finally:
         session.close()
 
 
-def check_database_health(db: Session) -> bool:
+def check_database_health(db: Session | None) -> bool:
+    if db is None:
+        raise RuntimeError("DATABASE_URL is not configured")
     db.execute(text("SELECT 1"))
     return True
 

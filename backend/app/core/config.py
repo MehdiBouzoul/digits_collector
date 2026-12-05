@@ -25,7 +25,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    database_url: str = Field(..., alias="DATABASE_URL")
+    database_url: str = Field(default="", alias="DATABASE_URL")
     database_url_unpooled: str | None = Field(default=None, alias="DATABASE_URL_UNPOOLED")
     api_host: str = Field(default="127.0.0.1", alias="API_HOST")
     api_port: int = Field(default=8000, alias="API_PORT")
@@ -50,9 +50,9 @@ class Settings(BaseSettings):
 
     @field_validator("database_url", mode="before")
     @classmethod
-    def _normalize_db_url(cls, value: str) -> str:
+    def _normalize_db_url(cls, value: str | None) -> str:
         if not value or not value.strip():
-            raise ValueError("DATABASE_URL must be configured")
+            return ""
         return normalize_postgres_url(value.strip())
 
     @field_validator("database_url_unpooled", mode="before")

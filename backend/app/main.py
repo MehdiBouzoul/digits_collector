@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,7 +11,8 @@ from app.core.database import warmup_database
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    warmup_database()
+    if not os.environ.get("VERCEL"):
+        warmup_database()
     yield
 
 

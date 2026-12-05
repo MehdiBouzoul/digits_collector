@@ -20,17 +20,28 @@ def get_digit_selector() -> DigitSelector:
 
 
 def get_storage(settings: Annotated[Settings, Depends(get_settings)]) -> ImageStorage:
-    return get_image_storage(settings)
+    try:
+        return get_image_storage(settings)
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Storage configuration error: {exc}",
+        ) from exc
 
 
 @router.get("/health", response_model=HealthResponse)
-def health_check(db: Annotated[Session, Depends(get_db)]) -> HealthResponse:
+def health_check(db: Annotated[Session | None, Depends(get_db)]) -> HealthResponse:
     try:
         check_database_health(db)
     except SQLAlchemyError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database unavailable",
+        ) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
         ) from exc
     return HealthResponse(status="ok", database="connected")
 
@@ -50,11 +61,16 @@ def get_next_digit(
 async def create_sample(
     label: Annotated[int, Form(ge=0, le=9)],
     image: Annotated[UploadFile, File(...)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session | None, Depends(get_db)],
     storage: Annotated[ImageStorage, Depends(get_storage)],
     selector: Annotated[DigitSelector, Depends(get_digit_selector)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SampleCreatedResponse:
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="DATABASE_URL is not configured",
+        )
     # Read with a 1-byte sentinel past max_upload_bytes to reject oversized uploads early.
     max_bytes = settings.max_upload_bytes
     raw_bytes = await image.read(max_bytes + 1)
