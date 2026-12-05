@@ -12,7 +12,7 @@ from app.schemas.digit import (
     NextDigitResponse,
     SampleCreatedResponse,
 )
-from app.services.digit_selector import DigitSelector, RandomDigitSelector
+from app.services.digit_selector import BalancedDigitSelector, DigitSelector
 from app.services.image_validator import ImageValidationError
 from app.services.sample_service import SamplePersistenceError, SampleService
 from app.services.stats_service import get_community_stats
@@ -21,8 +21,8 @@ from app.storage import ImageStorage, get_image_storage
 router = APIRouter(prefix="/api", tags=["digits"])
 
 
-def get_digit_selector() -> DigitSelector:
-    return RandomDigitSelector()
+def get_digit_selector(db: Annotated[Session | None, Depends(get_db)]) -> DigitSelector:
+    return BalancedDigitSelector(db=db)
 
 
 def get_storage(settings: Annotated[Settings, Depends(get_settings)]) -> ImageStorage:
@@ -116,5 +116,5 @@ async def create_sample(
         id=sample.id,
         label=sample.label,
         status=sample.status,
-        next_digit=selector.next_digit(),
+        next_digit=selector.next_digit(exclude_digit=sample.label),
     )
