@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
 import { getNextMilestone } from "./components/CommunityProgress";
+import * as sound from "./utils/sound";
 
 function drawOnCanvas(canvas: HTMLElement) {
   fireEvent.pointerDown(canvas, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 40, clientY: 40 });
@@ -86,12 +87,16 @@ describe("Digit collection workflow", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
+    const playSpy = vi.spyOn(sound, "playSubmitSound").mockImplementation(() => {});
     render(<App />);
     expect(await screen.findByText("3")).toBeInTheDocument();
 
+    const frame = screen.getByTestId("canvas-frame");
     const canvas = screen.getByTestId("drawing-canvas");
     const eraseButton = screen.getByRole("button", { name: "Erase" });
     const validateButton = screen.getByRole("button", { name: "Validate" });
+
+    expect(frame).toHaveAttribute("data-status", "idle");
 
     drawOnCanvas(canvas);
     expect(validateButton).toBeEnabled();
@@ -108,6 +113,7 @@ describe("Digit collection workflow", () => {
     await waitFor(() => {
       expect(postCount).toBe(1);
     });
+    expect(frame).toHaveAttribute("data-status", "submitting");
     expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
 
     resolveSubmit(
@@ -123,6 +129,8 @@ describe("Digit collection workflow", () => {
     );
 
     expect(await screen.findByText("9")).toBeInTheDocument();
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    expect(frame).toHaveAttribute("data-status", "success");
     expect(postCount).toBe(1);
     expect(screen.getByRole("button", { name: "Validate" })).toBeDisabled();
   });
@@ -143,6 +151,7 @@ describe("Digit collection workflow", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
+    const playSpy = vi.spyOn(sound, "playSubmitSound").mockImplementation(() => {});
     render(<App />);
     expect(await screen.findByText("4")).toBeInTheDocument();
 
@@ -155,6 +164,8 @@ describe("Digit collection workflow", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Validate" })).toBeEnabled();
     });
+    expect(playSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId("canvas-frame")).toHaveAttribute("data-status", "idle");
     expect(screen.getByText("4")).toBeInTheDocument();
   });
 

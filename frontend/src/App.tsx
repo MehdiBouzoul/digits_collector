@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionButtons } from "./components/ActionButtons";
 import { CommunityProgress } from "./components/CommunityProgress";
 import { DigitDisplay } from "./components/DigitDisplay";
-import { DrawingCanvas } from "./components/DrawingCanvas";
+import { DrawingCanvas, type CanvasFrameStatus } from "./components/DrawingCanvas";
 import { useDrawingCanvas } from "./hooks/useDrawingCanvas";
 import { fetchCommunityStats, fetchNextDigit, submitSample } from "./services/api";
 import type { CommunityStatsResponse } from "./types";
+import { playSubmitSound, prepareSubmitSound } from "./utils/sound";
 
 function randomFallbackDigit(): number {
   return Math.floor(Math.random() * 10);
@@ -16,7 +17,9 @@ export function App() {
   const [digit, setDigit] = useState<number | null>(null);
   const [stats, setStats] = useState<CommunityStatsResponse | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showSuccessPulse, setShowSuccessPulse] = useState(false);
   const isSubmittingRef = useRef(false);
+  const pulseTimerRef = useRef<number | null>(null);
 
   const { canvasRef, hasDrawing, clearCanvas, exportPngBlob, pointerHandlers } =
     useDrawingCanvas(isSubmitting);
@@ -45,6 +48,9 @@ export function App() {
 
     return () => {
       controller.abort();
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
     };
   }, []);
 
@@ -53,12 +59,23 @@ export function App() {
       return;
     }
 
+    prepareSubmitSound();
     isSubmittingRef.current = true;
     setIsSubmitting(true);
+    setShowSuccessPulse(false);
 
     try {
       const pngBlob = await exportPngBlob();
       const created = await submitSample(digit, pngBlob);
+
+      playSubmitSound();
+      setShowSuccessPulse(true);
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+      pulseTimerRef.current = window.setTimeout(() => {
+        setShowSuccessPulse(false);
+      }, 280);
 
       // Once the sample is saved, clear the canvas immediately and display the next digit
       // returned in the same response (avoiding a second sequential network round-trip).
@@ -99,10 +116,20 @@ export function App() {
     }
   }, [clearCanvas, digit, exportPngBlob, hasDrawing]);
 
+  const frameStatus: CanvasFrameStatus = isSubmitting
+    ? "submitting"
+    : showSuccessPulse
+      ? "success"
+      : "idle";
+
   return (
     <main className="flex min-h-dvh w-full flex-col items-center justify-center gap-6 bg-black px-4 py-6 text-white">
       <DigitDisplay digit={digit} />
-      <DrawingCanvas canvasRef={canvasRef} pointerHandlers={pointerHandlers} />
+      <DrawingCanvas
+        canvasRef={canvasRef}
+        status={frameStatus}
+        pointerHandlers={pointerHandlers}
+      />
       <ActionButtons
         canValidate={digit !== null && hasDrawing}
         isSubmitting={isSubmitting}

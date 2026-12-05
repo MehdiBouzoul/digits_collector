@@ -7,3 +7,29 @@ body,
   background-color: #000000;
   color: #ffffff;
 }
+
+@keyframes border-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-border-sweep {
+  animation: border-sweep 1s linear infinite;
+}
+
+@keyframes border-confirm {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.75);
+  }
+  100% {
+    box-shadow: 0 0 0 10px rgba(255, 255, 255, 0);
+  }
+}
+
+.animate-border-confirm {
+  animation: border-confirm 280ms ease-out forwards;
+}
