@@ -19,7 +19,12 @@ export async function fetchNextDigit(signal?: AbortSignal): Promise<NextDigitRes
     throw new Error(`Failed to fetch next digit (${response.status})`);
   }
 
-  return (await response.json()) as NextDigitResponse;
+  const data = (await response.json()) as Partial<NextDigitResponse>;
+  if (typeof data.digit !== "number" || !Number.isInteger(data.digit) || data.digit < 0 || data.digit > 9) {
+    throw new Error("Invalid next digit payload");
+  }
+
+  return { digit: data.digit };
 }
 
 export async function submitSample(label: number, imageBlob: Blob): Promise<SampleCreatedResponse> {

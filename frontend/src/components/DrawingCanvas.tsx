@@ -12,7 +12,7 @@ interface DrawingCanvasProps {
 
 export function DrawingCanvas({ canvasRef, pointerHandlers }: DrawingCanvasProps) {
   return (
-    <div className="w-full max-w-[420px] aspect-square border-2 border-black bg-white">
+    <div className="w-full max-w-[420px] aspect-square border-2 border-white bg-white">
       <canvas
         ref={canvasRef}
         data-testid="drawing-canvas"

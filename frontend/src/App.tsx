@@ -6,6 +6,10 @@ import { DrawingCanvas } from "./components/DrawingCanvas";
 import { useDrawingCanvas } from "./hooks/useDrawingCanvas";
 import { fetchNextDigit, submitSample } from "./services/api";
 
+function randomFallbackDigit(): number {
+  return Math.floor(Math.random() * 10);
+}
+
 export function App() {
   const [digit, setDigit] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -25,6 +29,7 @@ export function App() {
         if (error instanceof DOMException && error.name === "AbortError") {
           return;
         }
+        setDigit((current) => current ?? randomFallbackDigit());
       });
 
     return () => {
@@ -47,8 +52,12 @@ export function App() {
       // Once the sample is saved, clear the canvas immediately and load the next digit.
       clearCanvas();
 
-      const next = await fetchNextDigit();
-      setDigit(next.digit);
+      try {
+        const next = await fetchNextDigit();
+        setDigit(next.digit);
+      } catch {
+        setDigit(randomFallbackDigit());
+      }
     } catch {
       // Preserve current drawing on upload/export failure so the user can retry.
     } finally {
@@ -58,7 +67,7 @@ export function App() {
   }, [clearCanvas, digit, exportPngBlob, hasDrawing]);
 
   return (
-    <main className="flex min-h-dvh w-full flex-col items-center justify-center gap-6 bg-white px-4 py-6 text-black">
+    <main className="flex min-h-dvh w-full flex-col items-center justify-center gap-6 bg-black px-4 py-6 text-white">
       <DigitDisplay digit={digit} />
       <DrawingCanvas canvasRef={canvasRef} pointerHandlers={pointerHandlers} />
       <ActionButtons

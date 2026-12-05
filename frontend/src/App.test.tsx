@@ -122,4 +122,19 @@ describe("Digit collection workflow", () => {
     });
     expect(screen.getByText("4")).toBeInTheDocument();
   });
+
+  it("displays a fallback digit when next-digit API is unavailable", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("assigned-digit").textContent).toMatch(/^[0-9]$/);
+    });
+
+    const canvas = screen.getByTestId("drawing-canvas");
+    drawOnCanvas(canvas);
+    expect(screen.getByRole("button", { name: "Validate" })).toBeEnabled();
+  });
 });
