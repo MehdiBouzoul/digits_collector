@@ -1,0 +1,18 @@
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class NextDigitResponse(BaseModel):
+    digit: int = Field(..., ge=0, le=9)
+
+
+class SampleCreatedResponse(BaseModel):
+    id: UUID
+    label: int = Field(..., ge=0, le=9)
+    status: str
+
+
+class HealthResponse(BaseModel):
+    status: str
+    database: str

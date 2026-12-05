@@ -1,0 +1,76 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings, get_settings
+from app.core.database import check_database_health, get_db
+from app.schemas.digit import HealthResponse, NextDigitResponse, SampleCreatedResponse
+from app.services.digit_selector import DigitSelector, RandomDigitSelector
+from app.services.image_validator import ImageValidationError
+from app.services.sample_service import SamplePersistenceError, SampleService
+from app.storage import ImageStorage, get_image_storage
+
+router = APIRouter(prefix="/api", tags=["digits"])
+
+
+def get_digit_selector() -> DigitSelector:
+    return RandomDigitSelector()
+
+
+def get_storage(settings: Annotated[Settings, Depends(get_settings)]) -> ImageStorage:
+    return get_image_storage(settings)
+
+
+@router.get("/health", response_model=HealthResponse)
+def health_check(db: Annotated[Session, Depends(get_db)]) -> HealthResponse:
+    try:
+        check_database_health(db)
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable",
+        ) from exc
+    return HealthResponse(status="ok", database="connected")
+
+
+@router.get("/digits/next", response_model=NextDigitResponse)
+def get_next_digit(
+    selector: Annotated[DigitSelector, Depends(get_digit_selector)],
+) -> NextDigitResponse:
+    return NextDigitResponse(digit=selector.next_digit())
+
+
+@router.post(
+    "/samples",
+    response_model=SampleCreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_sample(
+    label: Annotated[int, Form(ge=0, le=9)],
+    image: Annotated[UploadFile, File(...)],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[ImageStorage, Depends(get_storage)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> SampleCreatedResponse:
+    # Read with a 1-byte sentinel past max_upload_bytes to reject oversized uploads early.
+    max_bytes = settings.max_upload_bytes
+    raw_bytes = await image.read(max_bytes + 1)
+
+    service = SampleService(db=db, storage=storage, max_upload_bytes=max_bytes)
+    try:
+        sample = service.collect_sample(label=label, raw_bytes=raw_bytes)
+    except ImageValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except SamplePersistenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
+
+    return SampleCreatedResponse(
+        id=sample.id,
+        label=sample.label,
+        status=sample.status,
+    )

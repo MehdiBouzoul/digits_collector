@@ -1,0 +1,9 @@
+export interface NextDigitResponse {
+  digit: number;
+}
+
+export interface SampleCreatedResponse {
+  id: string;
+  label: number;
+  status: string;
+}
