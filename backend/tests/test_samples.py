@@ -58,6 +58,8 @@ def test_accepts_valid_png_preserves_original_bytes_and_creates_db_record(
     sample_id = UUID(payload["id"])
     assert payload["label"] == 7
     assert payload["status"] == "collected"
+    assert isinstance(payload["next_digit"], int)
+    assert 0 <= payload["next_digit"] <= 9
 
     expected_path = f"samples/{sample_id}.png"
     assert storage.exists(expected_path)

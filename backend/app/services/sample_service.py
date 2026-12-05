@@ -1,7 +1,7 @@
 import logging
 from uuid import uuid4
 
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.digit_sample import DigitSample
@@ -22,6 +22,10 @@ class SampleService:
         self.db = db
         self.storage = storage
         self.max_upload_bytes = max_upload_bytes
+
+    def _insert_sample(self, sample: DigitSample) -> None:
+        self.db.add(sample)
+        self.db.commit()
 
     def collect_sample(self, label: int, raw_bytes: bytes) -> DigitSample:
         if label < 0 or label > 9:
@@ -48,9 +52,12 @@ class SampleService:
         )
 
         try:
-            self.db.add(sample)
-            self.db.commit()
-            self.db.refresh(sample)
+            try:
+                self._insert_sample(sample)
+            except OperationalError:
+                # Retry once on a fresh pooled connection if PgBouncer closed an idle socket.
+                self.db.rollback()
+                self._insert_sample(sample)
         except SQLAlchemyError as exc:
             self.db.rollback()
             logger.exception("Database commit failed for sample %s; cleaning up %s", sample_id, image_path)

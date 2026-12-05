@@ -6,4 +6,5 @@ export interface SampleCreatedResponse {
   id: string;
   label: number;
   status: string;
+  next_digit?: number;
 }

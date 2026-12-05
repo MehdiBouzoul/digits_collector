@@ -52,13 +52,7 @@ describe("Digit collection workflow", () => {
           headers: { "Content-Type": "application/json" },
         })
       )
-      .mockReturnValueOnce(pendingSubmit)
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ digit: 9 }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        })
-      );
+      .mockReturnValueOnce(pendingSubmit);
     vi.stubGlobal("fetch", fetchMock);
 
     render(<App />);
@@ -87,12 +81,18 @@ describe("Digit collection workflow", () => {
 
     resolveSubmit(
       new Response(
-        JSON.stringify({ id: "550e8400-e29b-41d4-a716-446655440000", label: 3, status: "collected" }),
+        JSON.stringify({
+          id: "550e8400-e29b-41d4-a716-446655440000",
+          label: 3,
+          status: "collected",
+          next_digit: 9,
+        }),
         { status: 201, headers: { "Content-Type": "application/json" } }
       )
     );
 
     expect(await screen.findByText("9")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("button", { name: "Validate" })).toBeDisabled();
   });
 

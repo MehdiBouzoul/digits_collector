@@ -11,6 +11,7 @@ class SampleCreatedResponse(BaseModel):
     id: UUID
     label: int = Field(..., ge=0, le=9)
     status: str
+    next_digit: int = Field(..., ge=0, le=9)
 
 
 class HealthResponse(BaseModel):

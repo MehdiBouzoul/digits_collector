@@ -52,6 +52,7 @@ async def create_sample(
     image: Annotated[UploadFile, File(...)],
     db: Annotated[Session, Depends(get_db)],
     storage: Annotated[ImageStorage, Depends(get_storage)],
+    selector: Annotated[DigitSelector, Depends(get_digit_selector)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SampleCreatedResponse:
     # Read with a 1-byte sentinel past max_upload_bytes to reject oversized uploads early.
@@ -73,4 +74,5 @@ async def create_sample(
         id=sample.id,
         label=sample.label,
         status=sample.status,
+        next_digit=selector.next_digit(),
     )

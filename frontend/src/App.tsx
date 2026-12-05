@@ -47,16 +47,26 @@ export function App() {
 
     try {
       const pngBlob = await exportPngBlob();
-      await submitSample(digit, pngBlob);
+      const created = await submitSample(digit, pngBlob);
 
-      // Once the sample is saved, clear the canvas immediately and load the next digit.
+      // Once the sample is saved, clear the canvas immediately and display the next digit
+      // returned in the same response (avoiding a second sequential network round-trip).
       clearCanvas();
 
-      try {
-        const next = await fetchNextDigit();
-        setDigit(next.digit);
-      } catch {
-        setDigit(randomFallbackDigit());
+      if (
+        typeof created.next_digit === "number" &&
+        Number.isInteger(created.next_digit) &&
+        created.next_digit >= 0 &&
+        created.next_digit <= 9
+      ) {
+        setDigit(created.next_digit);
+      } else {
+        try {
+          const next = await fetchNextDigit();
+          setDigit(next.digit);
+        } catch {
+          setDigit(randomFallbackDigit());
+        }
       }
     } catch {
       // Preserve current drawing on upload/export failure so the user can retry.
