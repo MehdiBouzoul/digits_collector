@@ -1,3 +1,4 @@
+from functools import lru_cache
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -25,8 +26,33 @@ def get_digit_selector(db: Annotated[Session | None, Depends(get_db)]) -> DigitS
     return BalancedDigitSelector(db=db)
 
 
+@lru_cache(maxsize=4)
+def _cached_storage(
+    backend: str,
+    local_path: str,
+    s3_bucket: str | None,
+    s3_region: str | None,
+    s3_endpoint: str | None,
+    s3_access_key: str | None,
+    s3_secret_key: str | None,
+    s3_prefix: str,
+) -> ImageStorage:
+    return get_image_storage(get_settings())
+
+
 def get_storage(settings: Annotated[Settings, Depends(get_settings)]) -> ImageStorage:
     try:
+        if settings is get_settings():
+            return _cached_storage(
+                settings.storage_backend,
+                str(settings.resolved_local_storage_path),
+                settings.s3_bucket,
+                settings.effective_s3_region,
+                settings.effective_s3_endpoint_url,
+                settings.effective_s3_access_key_id,
+                settings.effective_s3_secret_access_key,
+                settings.s3_key_prefix,
+            )
         return get_image_storage(settings)
     except (ValueError, RuntimeError, OSError) as exc:
         raise HTTPException(

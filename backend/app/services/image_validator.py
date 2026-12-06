@@ -39,16 +39,18 @@ def validate_png_bytes(raw_bytes: bytes, max_upload_bytes: int) -> ValidatedPngM
         with Image.open(io.BytesIO(raw_bytes)) as img:
             if img.format != "PNG":
                 raise ImageValidationError("Invalid image format: expected PNG.", status_code=400)
-            img.verify()
-
-        with Image.open(io.BytesIO(raw_bytes)) as img:
             width, height = img.size
             if width <= 0 or height <= 0:
                 raise ImageValidationError("Image has invalid dimensions.", status_code=400)
 
-            # Read-only check to reject completely blank/uniform canvases without altering raw_bytes.
-            extrema = img.convert("RGBA").getextrema()
-            if all(low == high for low, high in extrema):
+            # Single-pass decode + read-only blank-canvas check without altering raw_bytes.
+            img.load()
+            extrema = img.convert("RGBA").getextrema() if img.mode == "P" else img.getextrema()
+            if isinstance(extrema[0], (int, float)):
+                is_blank = extrema[0] == extrema[1]
+            else:
+                is_blank = all(low == high for low, high in extrema)
+            if is_blank:
                 raise ImageValidationError("Submitted canvas is empty.", status_code=400)
     except ImageValidationError:
         raise
