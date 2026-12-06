@@ -8,6 +8,20 @@ class MockResizeObserver {
 
 if (typeof window !== "undefined") {
   window.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+  if (typeof window.PointerEvent === "undefined") {
+    class MockPointerEvent extends MouseEvent {
+      pointerId: number;
+      pointerType: string;
+
+      constructor(type: string, params: PointerEventInit = {}) {
+        super(type, params);
+        this.pointerId = params.pointerId ?? 1;
+        this.pointerType = params.pointerType ?? "mouse";
+      }
+    }
+    window.PointerEvent = MockPointerEvent as unknown as typeof PointerEvent;
+  }
 }
 
 if (typeof HTMLCanvasElement !== "undefined") {

@@ -1,7 +1,8 @@
 from functools import lru_cache
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -13,17 +14,47 @@ from app.schemas.digit import (
     NextDigitResponse,
     SampleCreatedResponse,
 )
+from app.schemas.verification import (
+    VerificationDecisionRequest,
+    VerificationDecisionResponse,
+    VerificationSampleResponse,
+)
 from app.services.digit_selector import BalancedDigitSelector, DigitSelector
 from app.services.image_validator import ImageValidationError
 from app.services.sample_service import SamplePersistenceError, SampleService
 from app.services.stats_service import get_community_stats
-from app.storage import ImageStorage, get_image_storage
+from app.services.verification_service import (
+    SampleAlreadyReviewedError,
+    SampleNotFoundError,
+    VerificationPersistenceError,
+    VerificationService,
+)
+from app.storage import ImageStorage, ImageStorageError, S3ImageStorage, get_image_storage
 
 router = APIRouter(prefix="/api", tags=["digits"])
 
 
 def get_digit_selector(db: Annotated[Session | None, Depends(get_db)]) -> DigitSelector:
     return BalancedDigitSelector(db=db)
+
+
+@lru_cache(maxsize=4)
+def _cached_s3_storage(
+    s3_bucket: str,
+    s3_region: str | None,
+    s3_endpoint: str | None,
+    s3_access_key: str | None,
+    s3_secret_key: str | None,
+    s3_prefix: str,
+) -> S3ImageStorage:
+    return S3ImageStorage(
+        bucket=s3_bucket,
+        region=s3_region,
+        endpoint_url=s3_endpoint,
+        access_key_id=s3_access_key,
+        secret_access_key=s3_secret_key,
+        key_prefix=s3_prefix,
+    )
 
 
 @lru_cache(maxsize=4)
@@ -143,4 +174,166 @@ async def create_sample(
         label=sample.label,
         status=sample.status,
         next_digit=selector.next_digit(exclude_digit=sample.label),
+    )
+
+
+def _is_missing_image_error(exc: ImageStorageError) -> bool:
+    cause = exc.__cause__
+    if isinstance(cause, FileNotFoundError):
+        return True
+    response = getattr(cause, "response", None)
+    if isinstance(response, dict):
+        code = str(response.get("Error", {}).get("Code", ""))
+        http_status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        if code in {"NoSuchKey", "404", "NotFound"} or http_status == 404:
+            return True
+    return False
+
+
+@router.get(
+    "/verification/next",
+    response_model=VerificationSampleResponse,
+    responses={status.HTTP_204_NO_CONTENT: {"description": "No pending samples left to review"}},
+)
+def get_next_verification_sample(
+    db: Annotated[Session | None, Depends(get_db)],
+) -> VerificationSampleResponse | Response:
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="DATABASE_URL is not configured",
+        )
+
+    service = VerificationService(db=db)
+    try:
+        sample = service.get_next_pending_sample()
+    except VerificationPersistenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable",
+        ) from exc
+
+    if sample is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    return VerificationSampleResponse(
+        id=sample.id,
+        label=sample.label,
+        image_url=f"/api/samples/{sample.id}/image",
+    )
+
+
+@router.get("/samples/{sample_id}/image")
+def get_sample_image(
+    sample_id: UUID,
+    db: Annotated[Session | None, Depends(get_db)],
+    storage: Annotated[ImageStorage, Depends(get_storage)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="DATABASE_URL is not configured",
+        )
+
+    service = VerificationService(db=db)
+    try:
+        sample = service.get_sample(sample_id=sample_id)
+    except VerificationPersistenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable",
+        ) from exc
+
+    if sample is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Sample not found",
+        )
+
+    raw_bytes: bytes | None = None
+    try:
+        raw_bytes = storage.read_bytes(sample.image_path)
+    except ImageStorageError as exc:
+        if (
+            _is_missing_image_error(exc)
+            and settings.storage_backend == "local"
+            and settings.s3_bucket
+            and settings.effective_s3_access_key_id
+            and settings.effective_s3_secret_access_key
+        ):
+            try:
+                s3_fallback = _cached_s3_storage(
+                    settings.s3_bucket,
+                    settings.effective_s3_region,
+                    settings.effective_s3_endpoint_url,
+                    settings.effective_s3_access_key_id,
+                    settings.effective_s3_secret_access_key,
+                    settings.s3_key_prefix,
+                )
+                raw_bytes = s3_fallback.read_bytes(sample.image_path)
+            except ImageStorageError as s3_exc:
+                exc = s3_exc
+
+        if raw_bytes is None:
+            if _is_missing_image_error(exc):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Sample image not found",
+                ) from exc
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to read sample image",
+            ) from exc
+
+    return Response(
+        content=raw_bytes,
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=300"},
+    )
+
+
+@router.post("/verification/{sample_id}/decision", response_model=VerificationDecisionResponse)
+def submit_verification_decision(
+    sample_id: UUID,
+    payload: VerificationDecisionRequest,
+    db: Annotated[Session | None, Depends(get_db)],
+    x_reviewer_id: Annotated[str | None, Header(alias="X-Reviewer-ID")] = None,
+) -> VerificationDecisionResponse:
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="DATABASE_URL is not configured",
+        )
+
+    service = VerificationService(db=db)
+    reviewer_id = payload.reviewer_id or x_reviewer_id
+    try:
+        result = service.submit_decision(
+            sample_id=sample_id,
+            decision=payload.decision,
+            reviewer_id=reviewer_id,
+        )
+    except SampleNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Sample not found",
+        ) from exc
+    except SampleAlreadyReviewedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except VerificationPersistenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
+
+    return VerificationDecisionResponse(
+        id=result.id,
+        label=result.label,
+        verification_status=result.verification_status,
+        verified_at=result.verified_at,
+        verified_by=result.verified_by,
     )

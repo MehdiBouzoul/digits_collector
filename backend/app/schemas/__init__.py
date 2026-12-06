@@ -4,10 +4,18 @@ from app.schemas.digit import (
     NextDigitResponse,
     SampleCreatedResponse,
 )
+from app.schemas.verification import (
+    VerificationDecisionRequest,
+    VerificationDecisionResponse,
+    VerificationSampleResponse,
+)
 
 __all__ = [
     "CommunityStatsResponse",
     "HealthResponse",
     "NextDigitResponse",
     "SampleCreatedResponse",
+    "VerificationDecisionRequest",
+    "VerificationDecisionResponse",
+    "VerificationSampleResponse",
 ]
