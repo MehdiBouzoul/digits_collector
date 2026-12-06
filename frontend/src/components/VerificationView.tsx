@@ -3,17 +3,24 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlreadyReviewedError,
   fetchNextVerificationSample,
+  fetchVerificationStats,
   resolveApiUrl,
   submitVerificationDecision,
 } from "../services/api";
-import type { VerificationDecision, VerificationSample } from "../types";
+import type {
+  VerificationDecision,
+  VerificationSample,
+  VerificationStatsResponse,
+} from "../types";
 import { getAnonymousReviewerId } from "../utils/reviewer";
 import { DigitDisplay } from "./DigitDisplay";
 import { SwipeSampleCard } from "./SwipeSampleCard";
 import { VerificationActions } from "./VerificationActions";
+import { VerificationProgress } from "./VerificationProgress";
 
 export function VerificationView() {
   const [sample, setSample] = useState<VerificationSample | null>(null);
+  const [stats, setStats] = useState<VerificationStatsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -49,16 +56,29 @@ export function VerificationView() {
     }
   }, []);
 
+  const refreshStats = useCallback((signal?: AbortSignal) => {
+    void fetchVerificationStats(signal)
+      .then((latest) => {
+        if (isMountedRef.current) {
+          setStats(latest);
+        }
+      })
+      .catch(() => {
+        // Keep progress ring hidden or unchanged when the stats endpoint is unreachable.
+      });
+  }, []);
+
   useEffect(() => {
     isMountedRef.current = true;
     const controller = new AbortController();
     void loadNextSample(controller.signal);
+    refreshStats(controller.signal);
 
     return () => {
       isMountedRef.current = false;
       controller.abort();
     };
-  }, [loadNextSample]);
+  }, [loadNextSample, refreshStats]);
 
   const handleDecision = useCallback(
     async (decision: VerificationDecision) => {
@@ -78,6 +98,20 @@ export function VerificationView() {
           reviewerIdRef.current ?? undefined
         );
 
+        setStats((prev) =>
+          prev
+            ? {
+                ...prev,
+                pending_samples: Math.max(0, prev.pending_samples - 1),
+                approved_samples:
+                  decision === "approved" ? prev.approved_samples + 1 : prev.approved_samples,
+                rejected_samples:
+                  decision === "rejected" ? prev.rejected_samples + 1 : prev.rejected_samples,
+              }
+            : null
+        );
+        refreshStats();
+
         try {
           const next = await fetchNextVerificationSample();
           if (!isMountedRef.current) return;
@@ -92,6 +126,7 @@ export function VerificationView() {
         if (!isMountedRef.current) return;
         if (error instanceof AlreadyReviewedError) {
           setNoticeMessage("Sample was already reviewed. Loading another sample.");
+          refreshStats();
           try {
             const next = await fetchNextVerificationSample();
             if (!isMountedRef.current) return;
@@ -113,7 +148,7 @@ export function VerificationView() {
         }
       }
     },
-    [sample]
+    [refreshStats, sample]
   );
 
   if (isLoading && !sample) {
@@ -144,9 +179,12 @@ export function VerificationView() {
 
   if (!sample) {
     return (
-      <div className="flex flex-col items-center justify-center py-12 text-center">
-        <p className="text-base font-medium text-neutral-300">No samples left to review.</p>
-      </div>
+      <>
+        <div className="flex flex-col items-center justify-center py-12 text-center">
+          <p className="text-base font-medium text-neutral-300">No samples left to review.</p>
+        </div>
+        <VerificationProgress stats={stats} />
+      </>
     );
   }
 
@@ -177,6 +215,7 @@ export function VerificationView() {
           {noticeMessage}
         </p>
       )}
+      <VerificationProgress stats={stats} />
     </>
   );
 }

@@ -8,6 +8,7 @@ from app.schemas.verification import (
     VerificationDecisionRequest,
     VerificationDecisionResponse,
     VerificationSampleResponse,
+    VerificationStatsResponse,
 )
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "VerificationDecisionRequest",
     "VerificationDecisionResponse",
     "VerificationSampleResponse",
+    "VerificationStatsResponse",
 ]

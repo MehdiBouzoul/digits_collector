@@ -214,3 +214,54 @@ def test_existing_collection_and_stats_still_count_verified_samples(client: Test
     stats_resp = client.get("/api/stats")
     assert stats_resp.status_code == 200
     assert stats_resp.json() == {"total_samples": 2, "today_samples": 2}
+
+
+def test_verification_stats_tracks_pending_count_toward_zero(client: TestClient) -> None:
+    empty_stats = client.get("/api/verification/stats")
+    assert empty_stats.status_code == 200
+    assert empty_stats.json() == {
+        "total_samples": 0,
+        "pending_samples": 0,
+        "approved_samples": 0,
+        "rejected_samples": 0,
+    }
+
+    s1, _ = create_collected_sample(client, label=1)
+    s2, _ = create_collected_sample(client, label=2)
+    after_collect = client.get("/api/verification/stats")
+    assert after_collect.status_code == 200
+    assert after_collect.json() == {
+        "total_samples": 2,
+        "pending_samples": 2,
+        "approved_samples": 0,
+        "rejected_samples": 0,
+    }
+
+    assert client.post(f"/api/verification/{s1}/decision", json={"decision": "approved"}).status_code == 200
+    after_one = client.get("/api/verification/stats")
+    assert after_one.json() == {
+        "total_samples": 2,
+        "pending_samples": 1,
+        "approved_samples": 1,
+        "rejected_samples": 0,
+    }
+
+    # Submitting a new digit increases both total and pending counters.
+    s3, _ = create_collected_sample(client, label=3)
+    after_new_digit = client.get("/api/verification/stats")
+    assert after_new_digit.json() == {
+        "total_samples": 3,
+        "pending_samples": 2,
+        "approved_samples": 1,
+        "rejected_samples": 0,
+    }
+
+    assert client.post(f"/api/verification/{s2}/decision", json={"decision": "rejected"}).status_code == 200
+    assert client.post(f"/api/verification/{s3}/decision", json={"decision": "approved"}).status_code == 200
+    after_all = client.get("/api/verification/stats")
+    assert after_all.json() == {
+        "total_samples": 3,
+        "pending_samples": 0,
+        "approved_samples": 2,
+        "rejected_samples": 1,
+    }

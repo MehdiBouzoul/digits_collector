@@ -63,6 +63,16 @@ describe("Data Verification interface", () => {
           })
         );
       }
+      if (url.endsWith("/api/verification/stats")) {
+        return Promise.resolve(
+          jsonResponse({
+            total_samples: 10,
+            pending_samples: 4,
+            approved_samples: 5,
+            rejected_samples: 1,
+          })
+        );
+      }
       return Promise.reject(new Error(`Unexpected URL: ${url}`));
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -112,6 +122,15 @@ describe("Data Verification interface", () => {
           return jsonResponse(samples[sampleIdx++]);
         }
         return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/api/verification/stats")) {
+        const remaining = Math.max(0, samples.length - decisions.length);
+        return jsonResponse({
+          total_samples: samples.length,
+          pending_samples: remaining,
+          approved_samples: decisions.filter((d) => d.body.decision === "approved").length,
+          rejected_samples: decisions.filter((d) => d.body.decision === "rejected").length,
+        });
       }
       if (url.includes("/api/verification/") && url.endsWith("/decision")) {
         decisions.push({ url, body: JSON.parse(String(init?.body)) });
@@ -167,6 +186,15 @@ describe("Data Verification interface", () => {
           return jsonResponse(samples[sampleIdx++]);
         }
         return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/api/verification/stats")) {
+        const remaining = Math.max(0, samples.length - savedDecisions.length);
+        return jsonResponse({
+          total_samples: samples.length,
+          pending_samples: remaining,
+          approved_samples: savedDecisions.filter((d) => d === "approved").length,
+          rejected_samples: savedDecisions.filter((d) => d === "rejected").length,
+        });
       }
       if (url.endsWith("/decision")) {
         const parsed = JSON.parse(String(init?.body)) as { decision: string };
@@ -231,6 +259,14 @@ describe("Data Verification interface", () => {
         }
         return jsonResponse({ id: "s-next", label: 1, image_url: "/api/samples/s-next/image" });
       }
+      if (url.endsWith("/api/verification/stats")) {
+        return jsonResponse({
+          total_samples: 5,
+          pending_samples: 3,
+          approved_samples: 2,
+          rejected_samples: 0,
+        });
+      }
       if (url.endsWith("/api/verification/s-err/decision")) {
         attempt += 1;
         if (attempt === 1) {
@@ -263,5 +299,78 @@ describe("Data Verification interface", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Sample was already reviewed. Loading another sample."
     );
+  });
+
+  it("displays countdown progress ring toward 0 unverified and updates when new samples arrive", async () => {
+    let totalSamples = 4;
+    let pendingSamples = 2;
+    let approvedSamples = 2;
+    let nextCall = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/digits/next")) {
+        return jsonResponse({ digit: 0 });
+      }
+      if (url.endsWith("/api/stats")) {
+        return jsonResponse({ total_samples: totalSamples, today_samples: totalSamples });
+      }
+      if (url.endsWith("/api/verification/stats")) {
+        return jsonResponse({
+          total_samples: totalSamples,
+          pending_samples: pendingSamples,
+          approved_samples: approvedSamples,
+          rejected_samples: 0,
+        });
+      }
+      if (url.endsWith("/api/verification/next")) {
+        nextCall += 1;
+        if (nextCall === 1) {
+          return jsonResponse({ id: "v-1", label: 4, image_url: "/api/samples/v-1/image" });
+        }
+        if (nextCall === 2) {
+          return jsonResponse({ id: "v-2", label: 9, image_url: "/api/samples/v-2/image" });
+        }
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/decision")) {
+        pendingSamples = Math.max(0, pendingSamples - 1);
+        approvedSamples += 1;
+        // Simulate another contributor collecting a new digit on the second review.
+        if (nextCall === 1) {
+          totalSamples += 1;
+          pendingSamples += 1;
+        }
+        return jsonResponse({
+          id: "v",
+          label: 4,
+          verification_status: "approved",
+          verified_at: "2026-12-06T12:00:00Z",
+          verified_by: null,
+        });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("tab", { name: "Data Verification" }));
+
+    expect(await screen.findByTestId("verification-counter")).toHaveTextContent("2 / 4");
+    expect(screen.getByText("50%")).toBeInTheDocument();
+    expect(screen.getByText("Goal: 0 unverified")).toBeInTheDocument();
+    const ring = screen.getByRole("progressbar", { name: "Remaining unverified samples" });
+    expect(ring).toHaveAttribute("aria-valuenow", "2");
+    expect(ring).toHaveAttribute("aria-valuemax", "4");
+
+    // Approve first sample while a new digit is collected -> counter reflects server truth (2 / 5).
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByTestId("verification-counter")).toHaveTextContent("2 / 5");
+    expect(screen.getByText("40%")).toBeInTheDocument();
+
+    // Approve next sample -> drops by 1 to 1 / 5 (20%).
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("No samples left to review.")).toBeInTheDocument();
+    expect(screen.getByTestId("verification-counter")).toHaveTextContent("1 / 5");
   });
 });

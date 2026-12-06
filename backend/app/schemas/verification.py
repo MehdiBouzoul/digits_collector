@@ -32,3 +32,10 @@ class VerificationDecisionResponse(BaseModel):
     verification_status: VerificationDecisionType
     verified_at: datetime
     verified_by: str | None = None
+
+
+class VerificationStatsResponse(BaseModel):
+    total_samples: int = Field(..., ge=0)
+    pending_samples: int = Field(..., ge=0)
+    approved_samples: int = Field(..., ge=0)
+    rejected_samples: int = Field(..., ge=0)

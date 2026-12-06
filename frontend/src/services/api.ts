@@ -5,6 +5,7 @@ import type {
   VerificationDecision,
   VerificationDecisionResponse,
   VerificationSample,
+  VerificationStatsResponse,
 } from "../types";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
@@ -157,4 +158,37 @@ export async function submitVerificationDecision(
   }
 
   return (await response.json()) as VerificationDecisionResponse;
+}
+
+export async function fetchVerificationStats(
+  signal?: AbortSignal
+): Promise<VerificationStatsResponse> {
+  const response = await fetch(buildUrl("/api/verification/stats"), {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+    },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch verification stats (${response.status})`);
+  }
+
+  const data = (await response.json()) as Partial<VerificationStatsResponse>;
+  if (
+    typeof data.total_samples !== "number" ||
+    typeof data.pending_samples !== "number" ||
+    typeof data.approved_samples !== "number" ||
+    typeof data.rejected_samples !== "number"
+  ) {
+    throw new Error("Invalid verification stats payload");
+  }
+
+  return {
+    total_samples: data.total_samples,
+    pending_samples: data.pending_samples,
+    approved_samples: data.approved_samples,
+    rejected_samples: data.rejected_samples,
+  };
 }

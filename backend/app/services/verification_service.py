@@ -5,7 +5,7 @@ import logging
 from typing import Literal, TypeVar
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, case, func, select, update
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -41,6 +41,14 @@ class VerificationResult:
     verification_status: Literal["approved", "rejected"]
     verified_at: datetime
     verified_by: str | None
+
+
+@dataclass(frozen=True)
+class VerificationStats:
+    total_samples: int
+    pending_samples: int
+    approved_samples: int
+    rejected_samples: int
 
 
 def normalize_reviewer_id(reviewer_id: str | None) -> str | None:
@@ -92,6 +100,56 @@ class VerificationService:
         except SQLAlchemyError as exc:
             logger.exception("Failed to fetch sample %s", sample_id)
             raise VerificationPersistenceError("Failed to fetch sample.") from exc
+
+    def get_stats(self) -> VerificationStats:
+        stmt = select(
+            func.count(case((DigitSample.status == "collected", 1))).label("total_samples"),
+            func.count(
+                case(
+                    (
+                        and_(
+                            DigitSample.status == "collected",
+                            DigitSample.verification_status == "pending",
+                        ),
+                        1,
+                    )
+                )
+            ).label("pending_samples"),
+            func.count(
+                case(
+                    (
+                        and_(
+                            DigitSample.status == "collected",
+                            DigitSample.verification_status == "approved",
+                        ),
+                        1,
+                    )
+                )
+            ).label("approved_samples"),
+            func.count(
+                case(
+                    (
+                        and_(
+                            DigitSample.status == "collected",
+                            DigitSample.verification_status == "rejected",
+                        ),
+                        1,
+                    )
+                )
+            ).label("rejected_samples"),
+        )
+        try:
+            row = self._run_with_reconnect_retry(lambda: self.db.execute(stmt).one())
+        except SQLAlchemyError as exc:
+            logger.exception("Failed to fetch verification stats")
+            raise VerificationPersistenceError("Failed to fetch verification stats.") from exc
+
+        return VerificationStats(
+            total_samples=int(row.total_samples or 0),
+            pending_samples=int(row.pending_samples or 0),
+            approved_samples=int(row.approved_samples or 0),
+            rejected_samples=int(row.rejected_samples or 0),
+        )
 
     def submit_decision(
         self,

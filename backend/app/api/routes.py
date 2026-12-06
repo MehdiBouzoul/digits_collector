@@ -18,6 +18,7 @@ from app.schemas.verification import (
     VerificationDecisionRequest,
     VerificationDecisionResponse,
     VerificationSampleResponse,
+    VerificationStatsResponse,
 )
 from app.services.digit_selector import BalancedDigitSelector, DigitSelector
 from app.services.image_validator import ImageValidationError
@@ -220,6 +221,33 @@ def get_next_verification_sample(
         id=sample.id,
         label=sample.label,
         image_url=f"/api/samples/{sample.id}/image",
+    )
+
+
+@router.get("/verification/stats", response_model=VerificationStatsResponse)
+def get_verification_stats(
+    db: Annotated[Session | None, Depends(get_db)],
+) -> VerificationStatsResponse:
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="DATABASE_URL is not configured",
+        )
+
+    service = VerificationService(db=db)
+    try:
+        stats = service.get_stats()
+    except VerificationPersistenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable",
+        ) from exc
+
+    return VerificationStatsResponse(
+        total_samples=stats.total_samples,
+        pending_samples=stats.pending_samples,
+        approved_samples=stats.approved_samples,
+        rejected_samples=stats.rejected_samples,
     )
 
 

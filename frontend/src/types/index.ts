@@ -29,3 +29,10 @@ export interface VerificationDecisionResponse {
   verified_at: string;
   verified_by: string | null;
 }
+
+export interface VerificationStatsResponse {
+  total_samples: number;
+  pending_samples: number;
+  approved_samples: number;
+  rejected_samples: number;
+}
