@@ -1,0 +1,84 @@
+{
+  "ingest": {
+    "total_db_rows": 11305,
+    "raw_files_staged": 11305,
+    "missing_raw_files": 0,
+    "contributor_ids_available": false,
+    "session_ids_available": false,
+    "verification_decisions_table_rows": 394,
+    "storage_backend_configured": "local",
+    "s3_bucket_configured": true
+  },
+  "validation_and_processing": {
+    "total_collected": 11305,
+    "automatically_validated_before_stage2": 11146,
+    "automatically_rejected": 159,
+    "cropped_successfully": 11146,
+    "normalized_kept_after_stage2": 10720,
+    "flagged_for_manual_inspection": 891,
+    "rejection_reasons": {
+      "stage2_manual_visual_rejected": 426,
+      "almost_empty_or_dot": 152,
+      "exact_duplicate": 4,
+      "dark_or_overfilled_background": 3
+    },
+    "qc_flag_counts": {
+      "FLAG_INVALID_OR_EMPTY": 155,
+      "FLAG_UNCERTAIN_CROPPING": 313,
+      "FLAG_MULTIPLE_DIGITS": 45,
+      "FLAG_INCOMPLETE_DRAWING": 61,
+      "FLAG_AMBIGUOUS_HANDWRITING": 22,
+      "FLAG_POTENTIALLY_INCORRECT_DIGIT": 456
+    },
+    "qc_flag_descriptions": {
+      "FLAG_INVALID_OR_EMPTY": "Corrupted/unreadable PNG, invalid metadata, blank or single-tap/point drawing (ink_ratio < 0.008 or bbox_max_span_ratio < 0.13), or solid black/over-filled canvas (ink_ratio > 0.45 or bg_median < 200).",
+      "FLAG_UNCERTAIN_CROPPING": "Handwritten stroke touches the canvas boundary (potential stroke clipping), or substantial foreground ink sits outside the primary bounding box.",
+      "FLAG_MULTIPLE_DIGITS": "Two or more substantial disconnected ink components separated by a spatial gap, indicating multiple digits or split strokes requiring manual check.",
+      "FLAG_INCOMPLETE_DRAWING": "Passes minimum dot rejection but exhibits unusually small bounding span (bbox_max_span_ratio < 0.18) or very sparse ink (ink_ratio < 0.015).",
+      "FLAG_AMBIGUOUS_HANDWRITING": "Extreme stroke density (ink_ratio > 0.22) or abnormal aspect ratio (aspect_ratio > 4.5 for non-'1' digits) suggesting scribble or ambiguous shape.",
+      "FLAG_POTENTIALLY_INCORRECT_DIGIT": "Conservative geometric heuristic mismatch against assigned label (e.g. wide loop-like aspect ratio on digit '1') or rejected during human-assisted verification."
+    }
+  },
+  "human_verification": {
+    "stage1_community_status_counts": {
+      "pending": 10911,
+      "approved": 377,
+      "rejected": 17
+    },
+    "stage1_distinct_anonymous_reviewers": 14,
+    "stage1_verification_decisions_table_rows": 394,
+    "stage2_manual_review_kept": 10720,
+    "stage2_manual_review_deleted": 426,
+    "stage2_deleted_by_digit": {
+      "0": 41,
+      "1": 37,
+      "2": 40,
+      "3": 37,
+      "4": 34,
+      "5": 40,
+      "6": 43,
+      "7": 55,
+      "8": 56,
+      "9": 43
+    }
+  },
+  "split_and_export": {
+    "leakage_prevention_mode": "stratified_image_level_no_contributor_id",
+    "contributor_ids_available": false,
+    "session_ids_available": false,
+    "random_seed": 42,
+    "eligible_export_samples": 10714,
+    "train_count": 7499,
+    "val_count": 1607,
+    "test_count": 1608,
+    "excluded_count": 591,
+    "image_shape": [
+      10714,
+      28,
+      28
+    ],
+    "image_dtype": "float32",
+    "pixel_min": 0.0,
+    "pixel_max": 1.0
+  }
+}
